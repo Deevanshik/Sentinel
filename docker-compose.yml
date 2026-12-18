@@ -12,7 +12,21 @@ services:
     restart: unless-stopped
     networks:
       - sentinel-network
+    
+  sample-app:
+    build:
+      context: ./sample-app
+    container_name: sentinel-sample-app
+    ports:
+      - "8001:8000"
+    restart: unless-stopped
+    networks:
+      - sentinel-network
 
 networks:
   sentinel-network:
     driver: bridge
+
+
+  
+
