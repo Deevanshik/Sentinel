@@ -22,6 +22,24 @@ services:
     restart: unless-stopped
     networks:
       - sentinel-network
+  
+  docker-gateway:
+    build:
+      context: ./docker-gateway
+    container_name: sentinel-docker-gateway
+    env_file:
+      - .env
+    environment:
+      GATEWAY_ADMIN_TOKEN: ${GATEWAY_ADMIN_TOKEN}
+      GATEWAY_ALLOWED_MUTATION_CONTAINERS: sentinel-sample-app
+    ports:
+      - "8002:8001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    networks:
+      - sentinel-network
+
 
 networks:
   sentinel-network:
