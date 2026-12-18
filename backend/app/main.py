@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI
 from app.core.config import settings
+from app.routes import metrics
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -24,3 +25,5 @@ async def health():
         "status": "healthy",
         "service": "backend",
     }
+
+app.include_router(metrics.router)
