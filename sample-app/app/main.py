@@ -124,3 +124,20 @@ async def memory_fault():
         "message": "Memory allocation completed",
         "allocated_mb": size_mb
     }
+
+@app.post("/fault/dependency/{state}")
+async def set_dependency(state: str):
+    global dependency_available
+
+    if state not in ("up", "down"):
+        raise HTTPException(
+            status_code=400,
+            detail="State must be 'up' or 'down'"
+        )
+
+    dependency_available = state == "up"
+    DEPENDENCY_UP.set(1 if dependency_available else 0)
+
+    return {
+        "dependency_available": dependency_available
+    }
