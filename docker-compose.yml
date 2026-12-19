@@ -72,6 +72,25 @@ services:
     networks:
       - sentinel-network
 
+  worker:
+    build:
+      context: ./backend
+
+    container_name: sentinel-worker
+
+    command: python -m app.worker.runner
+
+    env_file:
+      - .env
+
+    volumes:
+      - sentinel-data:/data
+
+    depends_on:
+      - backend
+
+    restart: unless-stopped
+
 volumes:
   prometheus-data:
   sentinel-data:
