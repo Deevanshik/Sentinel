@@ -2,12 +2,17 @@
 from fastapi import FastAPI
 from app.core.config import settings
 from app.routes import metrics
+from app.database.connection import init_database
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="0.1.0",
     description="Agentic Infrastructure Monitoring Platform",
 )
+
+@app.on_event("startup")
+async def startup_event():
+    init_database()
 
 
 @app.get("/")

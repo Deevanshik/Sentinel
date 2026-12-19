@@ -9,6 +9,7 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
+      - sentinel-data:/data
     restart: unless-stopped
     networks:
       - sentinel-network
@@ -73,6 +74,7 @@ services:
 
 volumes:
   prometheus-data:
+  sentinel-data:
   
 networks:
   sentinel-network:

@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     REQUEST_TIMEOUT: int = 10
 
+    DATABASE_PATH: str = "/data/sentinel.db"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
