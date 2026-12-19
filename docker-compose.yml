@@ -49,6 +49,7 @@ services:
     volumes:
       - ./deployment/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
+      - ./deployment/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -89,9 +90,9 @@ services:
     depends_on:
       - backend
 
-    restart: unless-
+    restart: unless-stopped
     
-    stop_graceful_period: 90s
+    stop_grace_period: 90s
 
 volumes:
   prometheus-data:

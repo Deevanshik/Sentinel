@@ -2,7 +2,7 @@
 -- Migration 003: Incident ingestion and deduplication
 
 ALTER TABLE incidents
-ADD COLUMN event_count INTEGER NOT NULL DEFAULT 1
+ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0
 CHECK (event_count >= 0);
 
 ALTER TABLE incidents

@@ -1,0 +1,20 @@
+
+groups:
+  - name: sentinel-sample-app
+    rules:
+
+      - alert: SampleAppHighErrorRate
+        expr: sum(increase(app_requests_total{status="500"}[1m])) > 0
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: Sample application is reporting HTTP 500 errors
+
+      - alert: SampleAppDependencyDown
+        expr: app_dependency_up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: Sample application dependency is unavailable

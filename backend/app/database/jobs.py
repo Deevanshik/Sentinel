@@ -306,7 +306,7 @@ def fail_job(
 
         job = conn.execute(
             """
-            SELECT attempts, max_attempts
+            SELECT attempts, max_attempts, investigation_id
             FROM jobs
             WHERE id = ?
               AND status = 'running'
@@ -376,6 +376,20 @@ def fail_job(
                 )
             )
 
+            if job["investigation_id"]:
+                conn.execute(
+                    """
+                    UPDATE investigations
+                    SET
+                        status = 'failed',
+                        completed_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        current_time,
+                        job["investigation_id"]
+                    )
+                )
         return True
 
 def recover_expired_jobs():
@@ -399,7 +413,7 @@ def recover_expired_jobs():
 
         expired_jobs = conn.execute(
             """
-            SELECT id, attempts, max_attempts
+            SELECT id, attempts, max_attempts, investigation_id
             FROM jobs
             WHERE status = 'running'
               AND lease_expires_at <= ?
@@ -459,6 +473,21 @@ def recover_expired_jobs():
                         job["id"],
                     )
                 )
+
+                if job["investigation_id"]:
+                    conn.execute(
+                        """
+                        UPDATE investigations
+                        SET
+                            status = 'failed',
+                            completed_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            current_time,
+                            job["investigation_id"]
+                        )
+                    )
 
             recovered_count += 1
 
