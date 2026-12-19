@@ -70,6 +70,7 @@ def apply_migrations(connection):
 
     migrations = [
         (2, "002_job_queue.sql"),
+        (3, "003_incident_ingestion.sql"),
     ]
 
     for version, filename in migrations:
