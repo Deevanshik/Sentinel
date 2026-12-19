@@ -150,3 +150,230 @@ def claim_job(worker_id: str, lease_seconds: int = 60):
         ).fetchone()
 
         return dict(claimed_job)
+
+def renew_lease(
+    job_id: str,
+    lease_token: str,
+    lease_seconds: int = 60,
+):
+    """
+    Extend the lease of a currently owned job.
+
+    A worker cannot renew an expired or replaced lease.
+    """
+
+    if lease_seconds <= 0:
+        raise ValueError("lease_seconds must be positive")
+
+    now = datetime.now(timezone.utc)
+    current_time = now.strftime("%Y-%m-%d %H:%M:%S")
+
+    new_expiry = (
+        now + timedelta(seconds=lease_seconds)
+    ).strftime("%Y-%m-%d %H:%M:%S")
+
+    with database_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+
+        result = conn.execute(
+            """
+            UPDATE jobs
+            SET
+                lease_expires_at = ?,
+                last_heartbeat_at = ?,
+                updated_at = ?
+            WHERE id = ?
+              AND status = 'running'
+              AND lease_token = ?
+              AND lease_expires_at > ?
+            """,
+            (
+                new_expiry,
+                current_time,
+                current_time,
+                job_id,
+                lease_token,
+                current_time,
+            )
+        )
+
+        return result.rowcount == 1
+
+
+def update_job_progress(
+    job_id: str,
+    lease_token: str,
+    progress: int,
+    message: str | None = None,
+):
+    """
+    Update job progress only if the worker
+    still owns a valid lease.
+    """
+
+    if not 0 <= progress <= 100:
+        raise ValueError("Progress must be between 0 and 100")
+
+    current_time = utc_now()
+
+    with database_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+
+        result = conn.execute(
+            """
+            UPDATE jobs
+            SET
+                progress = ?,
+                progress_message = ?,
+                updated_at = ?
+            WHERE id = ?
+              AND status = 'running'
+              AND lease_token = ?
+              AND lease_expires_at > ?
+            """,
+            (
+                progress,
+                message,
+                current_time,
+                job_id,
+                lease_token,
+                current_time,
+            )
+        )
+
+        return result.rowcount == 1
+
+
+def complete_job(
+    job_id: str,
+    lease_token: str,
+):
+    """
+    Mark a job as completed if the worker
+    still owns a valid lease.
+    """
+
+    current_time = utc_now()
+
+    with database_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+
+        result = conn.execute(
+            """
+            UPDATE jobs
+            SET
+                status = 'completed',
+                progress = 100,
+                progress_message = 'Completed',
+                completed_at = ?,
+                updated_at = ?,
+                claimed_by = NULL,
+                lease_token = NULL,
+                lease_expires_at = NULL,
+                last_heartbeat_at = NULL
+            WHERE id = ?
+              AND status = 'running'
+              AND lease_token = ?
+              AND lease_expires_at > ?
+            """,
+            (
+                current_time,
+                current_time,
+                job_id,
+                lease_token,
+                current_time,
+            )
+        )
+
+        return result.rowcount == 1
+
+
+def fail_job(
+    job_id: str,
+    lease_token: str,
+    error_message: str,
+):
+    """
+    Retry a failed job if attempts remain.
+    Otherwise, permanently mark it as failed.
+    """
+
+    now = datetime.now(timezone.utc)
+    current_time = now.strftime("%Y-%m-%d %H:%M:%S")
+
+    with database_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+
+        job = conn.execute(
+            """
+            SELECT attempts, max_attempts
+            FROM jobs
+            WHERE id = ?
+              AND status = 'running'
+              AND lease_token = ?
+              AND lease_expires_at > ?
+            """,
+            (job_id, lease_token, current_time)
+        ).fetchone()
+
+        # The worker no longer owns a valid lease.
+        if job is None:
+            return False
+
+        if job["attempts"] < job["max_attempts"]:
+            # Exponential backoff: 2, 4, 8, 16... seconds.
+            retry_delay = min(2 ** job["attempts"], 300)
+
+            retry_time = (
+                now + timedelta(seconds=retry_delay)
+            ).strftime("%Y-%m-%d %H:%M:%S")
+
+            conn.execute(
+                """
+                UPDATE jobs
+                SET
+                    status = 'pending',
+                    available_at = ?,
+                    last_error = ?,
+                    updated_at = ?,
+                    claimed_by = NULL,
+                    lease_token = NULL,
+                    lease_expires_at = NULL,
+                    last_heartbeat_at = NULL,
+                    progress = 0,
+                    progress_message = 'Retry scheduled'
+                WHERE id = ?
+                """,
+                (
+                    retry_time,
+                    error_message,
+                    current_time,
+                    job_id,
+                )
+            )
+
+        else:
+            conn.execute(
+                """
+                UPDATE jobs
+                SET
+                    status = 'failed',
+                    last_error = ?,
+                    completed_at = ?,
+                    updated_at = ?,
+                    claimed_by = NULL,
+                    lease_token = NULL,
+                    lease_expires_at = NULL,
+                    last_heartbeat_at = NULL,
+                    progress_message = 'Failed'
+                WHERE id = ?
+                """,
+                (
+                    error_message,
+                    current_time,
+                    current_time,
+                    job_id,
+                )
+            )
+
+        return True
