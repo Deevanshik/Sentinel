@@ -377,3 +377,89 @@ def fail_job(
             )
 
         return True
+
+def recover_expired_jobs():
+    """
+    Recover jobs whose worker leases have expired.
+
+    Jobs with attempts remaining are returned to pending.
+    Jobs that exhausted their attempts are marked failed.
+
+    Returns the number of recovered jobs.
+    """
+
+    current_time = utc_now()
+
+    recovered_count = 0
+
+    with database_connection() as conn:
+        # Prevent concurrent recovery operations from
+        # modifying the same jobs simultaneously.
+        conn.execute("BEGIN IMMEDIATE")
+
+        expired_jobs = conn.execute(
+            """
+            SELECT id, attempts, max_attempts
+            FROM jobs
+            WHERE status = 'running'
+              AND lease_expires_at <= ?
+            """,
+            (current_time,)
+        ).fetchall()
+
+        for job in expired_jobs:
+
+            if job["attempts"] < job["max_attempts"]:
+
+                # Return the job to the queue.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET
+                        status = 'pending',
+                        available_at = ?,
+                        claimed_by = NULL,
+                        lease_token = NULL,
+                        lease_expires_at = NULL,
+                        last_heartbeat_at = NULL,
+                        progress = 0,
+                        progress_message = 'Recovered after lease expiry',
+                        last_error = 'Worker lease expired',
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        current_time,
+                        current_time,
+                        job["id"],
+                    )
+                )
+
+            else:
+
+                # No attempts remain.
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET
+                        status = 'failed',
+                        claimed_by = NULL,
+                        lease_token = NULL,
+                        lease_expires_at = NULL,
+                        last_heartbeat_at = NULL,
+                        progress_message = 'Failed: worker lease expired',
+                        last_error = 'Worker lease expired; maximum attempts reached',
+                        completed_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        current_time,
+                        current_time,
+                        job["id"],
+                    )
+                )
+
+            recovered_count += 1
+
+    return recovered_count
