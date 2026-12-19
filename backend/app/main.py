@@ -14,6 +14,8 @@ from app.services.incident_ingestion import (
     incident_ingestion_service
 )
 
+from app.routes import security
+
 
 logger = logging.getLogger(__name__)
 
@@ -77,3 +79,5 @@ async def health():
 app.include_router(metrics.router)
 
 app.include_router(incidents.router)
+
+app.include_router(security.router)
