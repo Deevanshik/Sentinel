@@ -15,6 +15,10 @@ from app.services.incident_ingestion import (
 )
 
 from app.routes import security
+from app.routes import connections
+from app.routes import resources
+from app.routes import investigations
+from app.routes import jobs
 
 
 logger = logging.getLogger(__name__)
@@ -81,3 +85,11 @@ app.include_router(metrics.router)
 app.include_router(incidents.router)
 
 app.include_router(security.router)
+
+app.include_router(connections.router)
+
+app.include_router(resources.router)
+
+app.include_router(investigations.router)
+
+app.include_router(jobs.router)

@@ -64,5 +64,10 @@ class DockerGatewayService:
             f"/containers/{container_id}/stats"
         )
 
+    
+    async def get_container_details(self, container_id: str):
+        return await self._get(f"/containers/{container_id}")
+
+
 
 docker_gateway_service = DockerGatewayService()
