@@ -201,6 +201,7 @@ def get_container_logs(
         raise HTTPException(404, "Container not found")
 
 
+
 @router.get("/{container_id}/config")
 def get_container_config(container_id: str):
     try:
@@ -210,22 +211,84 @@ def get_container_config(container_id: str):
         config = data["Config"]
         host = data["HostConfig"]
 
-        # Never expose environment variable values.
-        env_names = []
+        # Only return environment variable names.
+        # Never return actual environment values.
+        env_names = [
+            item.split("=", 1)[0]
+            for item in config.get("Env", [])
+        ]
 
-        for item in config.get("Env", []):
-            env_names.append(item.split("=", 1)[0])
+        # Extract mount information.
+        mounts = [
+            {
+                "type": mount.get("Type"),
+                "destination": mount.get("Destination"),
+                "rw": mount.get("RW", False)
+            }
+            for mount in data.get("Mounts", [])
+        ]
+
+        # Extract published host ports.
+        port_bindings = host.get("PortBindings") or {}
+
+        published_ports = []
+
+        for container_port, bindings in port_bindings.items():
+            for binding in bindings or []:
+                published_ports.append({
+                    "container_port": container_port,
+                    "host_port": binding.get("HostPort"),
+                    "host_ip": binding.get("HostIp", "")
+                })
 
         return {
             "image": config.get("Image"),
+
+            # Root execution
+            "user": config.get("User", ""),
+
+            # Privileged mode
+            "privileged": host.get("Privileged", False),
+
+            # Linux capabilities
+            "cap_add": host.get("CapAdd") or [],
+            "cap_drop": host.get("CapDrop") or [],
+
+            # Host port exposure
+            "published_ports": published_ports,
+
+            # Environment variable names only
+            "environment_variable_names": env_names,
+
+            # Mounts
+            "mounts": mounts,
+
+            # Networking
+            "network_mode": host.get("NetworkMode"),
+            "networks": list(
+                (data.get("NetworkSettings", {}).get("Networks") or {}).keys()
+            ),
+
+            # Additional security configuration
+            "security_options": host.get("SecurityOpt") or [],
+            "read_only_root_filesystem": config.get("ReadonlyRootfs", False),
+
+            # Existing configuration
             "command": config.get("Cmd"),
             "entrypoint": config.get("Entrypoint"),
-            "environment_variable_names": env_names,
-            "ports": config.get("ExposedPorts"),
             "restart_policy": host.get("RestartPolicy"),
             "memory_limit_bytes": host.get("Memory"),
-            "cpu_shares": host.get("CpuShares"),
+            "cpu_shares": host.get("CpuShares")
         }
 
     except docker.errors.NotFound:
-        raise HTTPException(404, "Container not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Container not found"
+        )
+
+    except docker.errors.APIError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Docker API error: {exc}"
+        )
