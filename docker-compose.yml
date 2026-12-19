@@ -90,6 +90,7 @@ services:
       - backend
 
     restart: unless-stopped
+    stop_grace_period: 90s
 
 volumes:
   prometheus-data:
@@ -98,7 +99,3 @@ volumes:
 networks:
   sentinel-network:
     driver: bridge
-
-
-  
-
