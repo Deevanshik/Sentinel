@@ -60,6 +60,47 @@ def database_connection():
         connection.close()
 
 
+def apply_migrations(connection):
+    """
+    Apply pending database migrations.
+    Each migration is applied only once.
+    """
+
+    migration_dir = Path(__file__).parent / "migrations"
+
+    migrations = [
+        (2, "002_job_queue.sql"),
+    ]
+
+    for version, filename in migrations:
+
+        result = connection.execute(
+            """
+            SELECT 1
+            FROM schema_migrations
+            WHERE version = ?
+            """,
+            (version,)
+        ).fetchone()
+
+        if result:
+            continue
+
+        migration_path = migration_dir / filename
+
+        if not migration_path.exists():
+            raise RuntimeError(
+                f"Migration file missing: {filename}"
+            )
+
+        print(f"Applying migration {version}: {filename}")
+
+        connection.executescript(
+            migration_path.read_text(encoding="utf-8")
+        )
+
+        print(f"Migration {version} applied successfully")
+
 def init_database():
     """
     Initialize SQLite, enable WAL mode,
@@ -89,6 +130,8 @@ def init_database():
         schema = schema_path.read_text(encoding="utf-8")
 
         connection.executescript(schema)
+
+        apply_migrations(connection)
 
         print(
             f"Database initialized: {DATABASE_PATH}"
