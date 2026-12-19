@@ -105,5 +105,44 @@ class PrometheusService:
                 detail=f"Prometheus connection error: {exc}"
             )
 
+    async def get_alerts(self):
+        """
+        Retrieve active alerts directly from Prometheus.
+
+        This endpoint provides activeAt, which identifies
+        when an alert entered its current active episode.
+        """
+
+        url = f"{self.base_url}/api/v1/alerts"
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.get(url)
+                response.raise_for_status()
+
+                result = response.json()
+
+                if result.get("status") != "success":
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Prometheus alerts request failed"
+                    )
+
+                return result["data"].get("alerts", [])
+
+        except httpx.TimeoutException:
+            raise HTTPException(
+                status_code=504,
+                detail="Prometheus request timed out"
+            )
+
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Prometheus connection error: {exc}"
+            )
 
 prometheus_service = PrometheusService()

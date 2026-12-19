@@ -171,18 +171,19 @@ class IncidentIngestionService:
         """
         Retrieve currently firing Prometheus alerts.
 
+        Each distinct firing episode is recorded once.
         Alertmanager is not required.
         """
 
-        result = await prometheus_service.query(
-            'ALERTS{alertstate="firing"}'
-        )
-
-        alerts = result.get("result", [])
+        alerts = await prometheus_service.get_alerts()
 
         for alert in alerts:
 
-            labels = alert.get("metric", {})
+            # Ignore pending and resolved alerts.
+            if alert.get("state") != "firing":
+                continue
+
+            labels = alert.get("labels", {})
 
             alert_name = labels.get(
                 "alertname",
@@ -194,9 +195,16 @@ class IncidentIngestionService:
                 "warning"
             )
 
-            # All stable labels identify the alert.
-            # Exclude alertstate because it is a state,
-            # not part of the alert's identity.
+            active_at = alert.get("activeAt")
+
+            # Without activeAt, we cannot reliably
+            # distinguish separate firing episodes.
+            if not active_at:
+                logger.warning(
+                    "Skipping alert without activeAt: %s",
+                    alert_name
+                )
+                continue
 
             identity_labels = {
                 key: value
@@ -216,17 +224,21 @@ class IncidentIngestionService:
                 ).encode("utf-8")
             ).hexdigest()
 
+            # Same activeAt = same firing episode.
+            # Different activeAt = new firing episode.
             source_event_id = (
-                f"prometheus:{fingerprint}:firing"
+                f"prometheus:{fingerprint}:{active_at}"
             )
 
             metadata = {
                 "alert_name": alert_name,
                 "labels": labels,
-                "value": alert.get("value")
+                "active_at": active_at,
+                "value": alert.get("value"),
+                "annotations": alert.get("annotations", {})
             }
 
-            ingest_signal(
+            result = ingest_signal(
                 source="prometheus",
                 source_event_id=source_event_id,
                 identity=identity,
@@ -239,6 +251,13 @@ class IncidentIngestionService:
                 metadata=metadata
             )
 
+            if result["event_inserted"]:
+                logger.info(
+                    "Prometheus alert ingested: %s, incident: %s",
+                    alert_name,
+                    result["incident_id"]
+                )
+    
     async def poll_once(self):
 
         """
