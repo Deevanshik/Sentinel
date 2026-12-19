@@ -1,5 +1,5 @@
+
 import logging
-import signal
 import socket
 import threading
 import time
@@ -11,7 +11,6 @@ from app.database.jobs import (
     update_job_progress,
     complete_job,
     fail_job,
-    recover_expired_jobs,
 )
 
 from app.worker.handlers import JOB_HANDLERS
@@ -29,27 +28,11 @@ logger = logging.getLogger(__name__)
 LEASE_SECONDS = 60
 HEARTBEAT_INTERVAL = 20
 POLL_INTERVAL = 2
-RECOVERY_INTERVAL = 10
 
 
 WORKER_ID = (
     f"{socket.gethostname()}-{uuid.uuid4().hex[:8]}"
 )
-
-# Set when the process receives SIGTERM or SIGINT.
-shutdown_event = threading.Event()
-
-
-def handle_shutdown(signum, frame):
-    """
-    Request a graceful worker shutdown.
-
-    The current job is allowed to finish. The main loop
-    will not claim another job after that.
-    """
-
-    logger.info("Shutdown signal received (%s)", signum)
-    shutdown_event.set()
 
 
 def heartbeat_loop(job_id, lease_token, stop_event, lease_lost):
@@ -202,63 +185,39 @@ def run_worker():
     """
     Main worker loop.
 
-    Periodically recovers expired jobs, claims available
-    jobs, and exits after the current job when shutdown
-    is requested.
+    Continuously searches for available jobs
+    and executes them one at a time.
     """
-
-    signal.signal(signal.SIGTERM, handle_shutdown)
-    signal.signal(signal.SIGINT, handle_shutdown)
 
     logger.info(
         "Background worker started: %s",
         WORKER_ID
     )
 
-    last_recovery_time = 0
-
-    while not shutdown_event.is_set():
+    while True:
 
         try:
-            current_time = time.monotonic()
-
-            # Recover abandoned jobs periodically.
-            if current_time - last_recovery_time >= RECOVERY_INTERVAL:
-                recovered = recover_expired_jobs()
-
-                if recovered > 0:
-                    logger.info(
-                        "Recovered %s expired jobs",
-                        recovered
-                    )
-
-                last_recovery_time = current_time
-
-            # Do not claim another job after shutdown begins.
-            if shutdown_event.is_set():
-                break
-
             job = claim_job(
                 worker_id=WORKER_ID,
                 lease_seconds=LEASE_SECONDS
             )
 
             if job is None:
-                shutdown_event.wait(POLL_INTERVAL)
+                time.sleep(POLL_INTERVAL)
                 continue
 
-            # If shutdown arrives just after the claim, finish
-            # this already-claimed job rather than abandoning it.
             execute_job(job)
+
+        except KeyboardInterrupt:
+            logger.info("Worker shutting down")
+            break
 
         except Exception:
             logger.exception(
                 "Unexpected worker error"
             )
 
-            shutdown_event.wait(POLL_INTERVAL)
-
-    logger.info("Background worker stopped gracefully")
+            time.sleep(POLL_INTERVAL)
 
 
 if __name__ == "__main__":
