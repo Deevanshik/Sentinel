@@ -22,6 +22,7 @@ def list_resources(
     connection_id: str | None = None,
     resource_type: str | None = None,
     status: str | None = None,
+    include_removed: bool = False,
     limit: int = Query(default=100, ge=1, le=500)
 ):
     query = "SELECT * FROM resources WHERE 1=1"
@@ -38,6 +39,11 @@ def list_resources(
     if status:
         query += " AND status = ?"
         params.append(status)
+
+    elif not include_removed:
+
+        query += " AND (status != ? OR status IS NULL)"
+        params.append("removed")
 
     query += " ORDER BY name LIMIT ?"
     params.append(limit)
@@ -75,6 +81,20 @@ async def get_resource(resource_id: str):
         resource["metadata"] = json.loads(
             resource.pop("metadata_json") or "{}"
         )
+
+    if resource["status"] == "removed":
+
+        resource["live_details"] = None
+        resource["config"] = None
+        resource["stats"] = None
+
+        resource["stats_available"] = False
+
+        resource["stats_unavailable_reason"] = (
+            "Container no longer exists in Docker"
+        )
+
+        return resource    
 
     if resource["resource_type"] == "container":
 
