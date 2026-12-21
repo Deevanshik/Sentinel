@@ -89,11 +89,15 @@ services:
 
     depends_on:
       - backend
+      - docker-gateway
+      - prometheus
+
+    networks:
+      - sentinel-network
 
     restart: unless-stopped
-    
-    stop_grace_period: 90s
 
+    stop_grace_period: 90s
 volumes:
   prometheus-data:
   sentinel-data:
