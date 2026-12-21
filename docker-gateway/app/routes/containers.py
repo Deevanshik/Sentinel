@@ -14,13 +14,12 @@ def list_containers(all: bool = True):
         {
             "id": c.id,
             "name": c.name,
-            "image": c.image.tags,
+            "image": c.attrs.get("Image", "unknown"),
             "status": c.status,
             "short_id": c.short_id,
         }
         for c in containers
     ]
-
 
 @router.get("/{container_id}")
 def inspect_container(container_id: str):

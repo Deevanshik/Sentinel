@@ -8,6 +8,11 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
+  - job_name: "docker-gateway"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["docker-gateway:8001"]
+
   # Sentinel sample application
   - job_name: "sample-app"
     metrics_path: "/metrics"
