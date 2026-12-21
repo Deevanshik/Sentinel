@@ -40,6 +40,12 @@ class DockerGatewayService:
                     detail="Docker resource not found"
                 )
 
+            if status_code == 409:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Container is not running"
+                )
+
             raise HTTPException(
                 status_code=502,
                 detail=f"Docker Gateway returned HTTP {status_code}"
@@ -68,6 +74,14 @@ class DockerGatewayService:
     async def get_container_details(self, container_id: str):
         return await self._get(f"/containers/{container_id}")
 
+    async def get_container_logs(
+        self,
+        container_id: str,
+        tail: int = 100
+    ):
+        return await self._get(
+            f"/containers/{container_id}/logs?tail={tail}"
+        )
 
 
 docker_gateway_service = DockerGatewayService()

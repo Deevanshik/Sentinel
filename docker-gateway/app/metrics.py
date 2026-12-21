@@ -3,25 +3,12 @@ import time
 import docker
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from prometheus_client import Gauge, generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import Gauge, CollectorRegistry, generate_latest, CONTENT_TYPE_LATEST
 from fastapi import APIRouter, Response
 
 from app.docker_client import client
 
 router = APIRouter()
-
-container_cpu_usage = Gauge(
-    "sentinel_container_cpu_usage_percent",
-    "CPU usage percentage of a Docker container",
-    ["container_id", "container_name", "image"]
-)
-
-container_memory_usage = Gauge(
-    "sentinel_container_memory_usage_bytes",
-    "Memory usage in bytes of a Docker container",
-    ["container_id", "container_name", "image"]
-)
-
 
 def collect_container_metrics(container_id, name, image):
     docker_client = docker.DockerClient(
@@ -76,11 +63,29 @@ def collect_container_metrics(container_id, name, image):
 
 @router.get("/metrics")
 def get_metrics():
+
+    registry = CollectorRegistry()
+
+    container_cpu_usage = Gauge(
+        "sentinel_container_cpu_usage_percent",
+        "CPU usage percentage of a Docker container",
+        ["container_id", "container_name", "image"],
+        registry=registry
+    )
+
+    container_memory_usage = Gauge(
+        "sentinel_container_memory_usage_bytes",
+        "Memory usage in bytes of a Docker container",
+        ["container_id", "container_name", "image"],
+        registry=registry
+    )
+
     containers = client.containers.list(all=False)
 
     container_data = []
 
     for container in containers:
+
         image = (
             container.image.tags[0]
             if container.image.tags
@@ -91,28 +96,45 @@ def get_metrics():
             (container.id, container.name, image)
         )
 
-    max_workers = min(8, len(container_data))
+    max_workers = max(1, min(8, len(container_data)))
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    with ThreadPoolExecutor(
+        max_workers=max_workers
+    ) as executor:
+
         futures = [
-            executor.submit(collect_container_metrics, *data)
+            executor.submit(
+                collect_container_metrics, *data
+            )
             for data in container_data
         ]
 
         for future in as_completed(futures):
+
             result = future.result()
 
             if result is None:
                 continue
 
-            container_id, name, image, cpu_percent, memory_usage = result
+            (
+                container_id,
+                name,
+                image,
+                cpu_percent,
+                memory_usage
+            ) = result
 
             labels = (container_id, name, image)
 
-            container_cpu_usage.labels(*labels).set(cpu_percent)
-            container_memory_usage.labels(*labels).set(memory_usage)
+            container_cpu_usage.labels(*labels).set(
+                cpu_percent
+            )
+
+            container_memory_usage.labels(*labels).set(
+                memory_usage
+            )
 
     return Response(
-        content=generate_latest(),
+        content=generate_latest(registry),
         media_type=CONTENT_TYPE_LATEST
     )
