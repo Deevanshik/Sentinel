@@ -14,6 +14,11 @@ from app.services.container_metrics_service import (
     get_historical_container_metrics
 )
 
+from app.services.telemetry_catalog_service import (
+    refresh_telemetry_catalog,
+    list_catalog_metrics
+)
+
 router = APIRouter(
     prefix="/metrics",
     tags=["Metrics"]
@@ -120,4 +125,20 @@ async def get_metric_metadata(metric_name: str):
         "metadata_available": bool(entries),
         "metadata": entries,
         "labels": labels
+    }
+
+@router.post("/catalog/refresh")
+async def refresh_catalog():
+
+    return await refresh_telemetry_catalog()
+
+
+@router.get("/catalog")
+def get_catalog(prefix: str = ""):
+
+    metrics = list_catalog_metrics(prefix)
+
+    return {
+        "count": len(metrics),
+        "metrics": metrics
     }

@@ -87,9 +87,9 @@ def get_metrics():
     for container in containers:
 
         image = (
-            container.image.tags[0]
-            if container.image.tags
-            else container.image.short_id
+            (container.attrs.get("Config") or {}).get("Image")
+            or container.attrs.get("Image")
+            or "unknown"
         )
 
         container_data.append(

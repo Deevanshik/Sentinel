@@ -10,6 +10,10 @@ from app.services.container_context_service import (
     get_container_context
 )
 
+from app.services.telemetry_coverage_service import (
+    get_telemetry_coverage
+)
+
 router = APIRouter(prefix="/resources", tags=["Resources"])
 
 
@@ -134,4 +138,36 @@ async def get_resource_logs(
     return await docker_gateway_service.get_container_logs(
         resource["external_id"],
         tail=tail
+    )
+
+@router.get("/{resource_id}/telemetry")
+async def get_resource_telemetry(resource_id: str):
+
+    with database_connection() as conn:
+
+        resource = conn.execute(
+            """
+            SELECT external_id, resource_type
+            FROM resources
+            WHERE id = ?
+            """,
+            (resource_id,)
+        ).fetchone()
+
+    if resource is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Resource not found"
+        )
+
+    if resource["resource_type"] != "container":
+
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported resource type"
+        )
+
+    return await get_telemetry_coverage(
+        resource["external_id"]
     )
