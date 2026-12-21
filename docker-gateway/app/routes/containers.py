@@ -37,6 +37,7 @@ def inspect_container(container_id: str):
             "finished_at": data["State"]["FinishedAt"],
             "exit_code": data["State"]["ExitCode"],
             "state": data["State"],
+            "restart_count": data.get("RestartCount", 0),
         }
 
     except docker.errors.NotFound:

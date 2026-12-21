@@ -6,6 +6,9 @@ from fastapi import APIRouter, HTTPException, Query
 from app.database.connection import database_connection
 from app.services.docker_gateway_service import docker_gateway_service
 
+from app.services.container_context_service import (
+    get_container_context
+)
 
 router = APIRouter(prefix="/resources", tags=["Resources"])
 
@@ -70,20 +73,65 @@ async def get_resource(resource_id: str):
         )
 
     if resource["resource_type"] == "container":
+
         container_id = resource["external_id"]
 
-        details = await docker_gateway_service.get_container_details(
-            container_id
-        )
-        config = await docker_gateway_service.get_container_config(
-            container_id
-        )
-        stats = await docker_gateway_service.get_container_stats(
-            container_id
+        context = await get_container_context(container_id)
+
+        config = await (
+            docker_gateway_service.get_container_config(
+                container_id
+            )
         )
 
-        resource["live_details"] = details
+        resource["status"] = context["details"]["status"]
+
+        resource["live_details"] = context["details"]
         resource["config"] = config
-        resource["stats"] = stats
 
+        resource["stats"] = context["live_metrics"]["data"]
+
+        resource["stats_available"] = (
+            context["live_metrics"]["available"]
+        )
+
+        resource["stats_unavailable_reason"] = (
+            context["live_metrics"]["reason"]
+        )
     return resource
+
+@router.get("/{resource_id}/logs")
+async def get_resource_logs(
+    resource_id: str,
+    tail: int = Query(default=100, ge=1, le=1000)
+):
+
+    with database_connection() as conn:
+
+        resource = conn.execute(
+            """
+            SELECT external_id, resource_type
+            FROM resources
+            WHERE id = ?
+            """,
+            (resource_id,)
+        ).fetchone()
+
+    if resource is None:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Resource not found"
+        )
+
+    if resource["resource_type"] != "container":
+
+        raise HTTPException(
+            status_code=400,
+            detail="Resource is not a Docker container"
+        )
+
+    return await docker_gateway_service.get_container_logs(
+        resource["external_id"],
+        tail=tail
+    )
