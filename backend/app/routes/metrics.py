@@ -88,3 +88,36 @@ async def get_unified_container_metrics(
 
         "historical_container_metrics": historical_metrics
     }
+
+@router.get("/names")
+async def list_metric_names():
+
+    names = await prometheus_service.list_metrics()
+
+    return {
+        "count": len(names),
+        "metrics": sorted(names)
+    }
+
+
+@router.get("/metadata/{metric_name}")
+async def get_metric_metadata(metric_name: str):
+
+    metadata = await (
+        prometheus_service.get_metric_metadata(
+            metric_name
+        )
+    )
+
+    labels = await prometheus_service.get_metric_labels(
+        metric_name
+    )
+
+    entries = metadata.get(metric_name, [])
+
+    return {
+        "metric_name": metric_name,
+        "metadata_available": bool(entries),
+        "metadata": entries,
+        "labels": labels
+    }

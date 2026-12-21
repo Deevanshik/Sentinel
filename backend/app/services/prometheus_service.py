@@ -1,5 +1,7 @@
 
 import httpx
+import json
+import time
 
 from fastapi import HTTPException
 
@@ -145,4 +147,131 @@ class PrometheusService:
                 detail=f"Prometheus connection error: {exc}"
             )
 
+    async def _get_discovery_data(
+        self,
+        path: str,
+        params=None
+    ):
+
+        url = f"{self.base_url}/api/v1/{path}"
+
+        try:
+
+            async with httpx.AsyncClient(
+                timeout=self.timeout
+            ) as client:
+
+                response = await client.get(
+                    url,
+                    params=params
+                )
+
+                response.raise_for_status()
+
+                result = response.json()
+
+                if result.get("status") != "success":
+
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Prometheus discovery failed"
+                    )
+
+                return result["data"]
+
+        except httpx.TimeoutException:
+
+            raise HTTPException(
+                status_code=504,
+                detail="Prometheus request timed out"
+            )
+
+        except (httpx.HTTPError, ValueError, KeyError):
+
+            raise HTTPException(
+                status_code=502,
+                detail="Prometheus discovery request failed"
+            )
+
+
+    async def list_metrics(self):
+
+        now = time.time()
+
+        return await self._get_discovery_data(
+            "label/__name__/values",
+            params={
+                "start": now - 3600,
+                "end": now
+            }
+        )
+
+
+    async def get_metric_metadata(
+        self,
+        metric_name: str | None = None
+    ):
+
+        params = {}
+
+        if metric_name is not None:
+            params["metric"] = metric_name
+
+        return await self._get_discovery_data(
+            "metadata",
+            params=params
+        )
+
+
+    async def get_metric_labels(
+        self,
+        metric_name: str
+    ):
+
+        now = time.time()
+
+        selector = (
+            "{__name__="
+            + json.dumps(metric_name)
+            + "}"
+        )
+
+        labels = await self._get_discovery_data(
+            "labels",
+            params={
+                "match[]": selector,
+                "start": now - 3600,
+                "end": now
+            }
+        )
+
+        return [
+            label
+            for label in labels
+            if label != "__name__"
+        ]
+
+
+    async def discover_series(self):
+
+        now = time.time()
+
+        series = await self._get_discovery_data(
+            "series",
+            params={
+                "match[]": '{__name__=~".+"}',
+                "start": now - 3600,
+                "end": now,
+                "limit": 5001
+            }
+        )
+
+        if len(series) > 5000:
+
+            raise HTTPException(
+                status_code=422,
+                detail="Telemetry discovery series limit exceeded"
+            )
+
+        return series
 prometheus_service = PrometheusService()
